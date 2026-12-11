@@ -40,6 +40,7 @@ import {
 import { PoemAnimation } from './components/ui/3d-animation';
 import { AdminWorkspace } from './components/AdminWorkspace';
 import { GenreHeroVideo } from './components/GenreHeroVideo';
+import { SeasonalHeroEffects } from './components/SeasonalHeroEffects';
 import { PersonalDashboard } from './components/PersonalDashboard';
 import { LiveChatPanel } from './components/LiveChatPanel';
 import { LoginNoticeModal } from './components/LoginNoticeModal';
@@ -50,6 +51,7 @@ import { supabase } from './supabaseClient';
 import { loadAudioSourceIfChanged } from './audioSource';
 import { buildGmailComposeUrl } from './gmailCompose';
 import { trackActivity } from './analytics';
+import { getSeasonForDate } from './seasonalHero';
 import {
   API_BASE_URL,
   apiFetch,
@@ -170,6 +172,7 @@ function hasTimedLyrics(value) {
 }
 
 function MainApp() {
+  const homeHeroSeason = useMemo(() => getSeasonForDate(), []);
   const [userSession, setUserSession] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -2742,7 +2745,8 @@ function MainApp() {
             {/* 1. 홈 화면 */}
             {currentView === 'home' && (
               <div>
-                <div className="hero-banner home-hero">
+                <div className="hero-banner home-hero" data-season={homeHeroSeason}>
+                  <SeasonalHeroEffects season={homeHeroSeason} />
                   <div className="hero-content">
                     <span className="hero-tag">Original Tracks</span>
                     <h1 className="hero-title">나만의 창작곡 보관함</h1>
