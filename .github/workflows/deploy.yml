@@ -7,8 +7,10 @@ on:
       - 'backend/**'
       - '.github/workflows/deploy.yml'
   schedule:
-    # Every day at 06:00 KST (21:00 UTC on the previous day).
-    - cron: '0 21 * * *'
+    # Primary deployment: every day at 06:10 KST (21:10 UTC on the previous day).
+    - cron: '10 21 * * *'
+    # Backup check: at 06:30 KST, deploy only when the backend is unavailable.
+    - cron: '30 21 * * *'
   workflow_dispatch:
 jobs:
   deploy:
@@ -17,7 +19,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v3
 
+      - name: Check whether backup deployment is needed
+        id: backup-check
+        if: github.event_name == 'schedule' && github.event.schedule == '30 21 * * *'
+        shell: bash
+        run: |
+          if curl --fail --silent --show-error --max-time 15 \
+            https://port-0-musicdrive-mq6pow2r04649f47.sel3.cloudtype.app/api/health >/dev/null; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "MusicDrive API is healthy; skipping the backup deployment."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "MusicDrive API is unavailable; running the backup deployment."
+          fi
+
       - name: Deploy
+        if: github.event_name != 'schedule' || github.event.schedule == '10 21 * * *' || steps.backup-check.outputs.deploy == 'true'
         uses: cloudtype-github-actions/deploy@v1
         with:
           token: ${{ secrets.CLOUDTYPE_TOKEN }}
