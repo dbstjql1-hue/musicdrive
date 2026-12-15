@@ -11,30 +11,41 @@ on:
     - cron: '10 21 * * *'
     # Backup check: at 06:30 KST, deploy only when the backend is unavailable.
     - cron: '30 21 * * *'
+    # GitHub scheduled jobs can be delayed for hours. A lightweight half-hourly
+    # health check keeps the free-tier service recoverable despite that delay.
+    - cron: '17,47 * * * *'
   workflow_dispatch:
+
+concurrency:
+  group: cloudtype-musicdrive-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v3
-
-      - name: Check whether backup deployment is needed
-        id: backup-check
-        if: github.event_name == 'schedule' && github.event.schedule == '30 21 * * *'
+      - name: Check whether deployment is needed
+        id: deploy-check
         shell: bash
         run: |
-          if curl --fail --silent --show-error --max-time 15 \
+          if [[ "${{ github.event_name }}" != "schedule" ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "A push or manual run requested a deployment."
+          elif curl --fail --silent --show-error --max-time 15 \
             https://port-0-musicdrive-mq6pow2r04649f47.sel3.cloudtype.app/api/health >/dev/null; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "MusicDrive API is healthy; skipping the backup deployment."
+            echo "MusicDrive API is healthy; skipping deployment."
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-            echo "MusicDrive API is unavailable; running the backup deployment."
+            echo "MusicDrive API is unavailable; starting a recovery deployment."
           fi
 
+      - name: Checkout
+        if: steps.deploy-check.outputs.deploy == 'true'
+        uses: actions/checkout@v4
+
       - name: Deploy
-        if: github.event_name != 'schedule' || github.event.schedule == '10 21 * * *' || steps.backup-check.outputs.deploy == 'true'
+        if: steps.deploy-check.outputs.deploy == 'true'
         uses: cloudtype-github-actions/deploy@v1
         with:
           token: ${{ secrets.CLOUDTYPE_TOKEN }}
@@ -63,3 +74,21 @@ jobs:
                 url: https://github.com/${{ github.repository }}.git
                 ref: main
                 path: backend
+
+      - name: Verify backend recovery
+        if: steps.deploy-check.outputs.deploy == 'true'
+        shell: bash
+        run: |
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error --max-time 15 \
+              https://port-0-musicdrive-mq6pow2r04649f47.sel3.cloudtype.app/api/health >/dev/null; then
+              echo "MusicDrive API is healthy."
+              exit 0
+            fi
+
+            echo "Waiting for Cloudtype deployment ($attempt/20)..."
+            sleep 15
+          done
+
+          echo "MusicDrive API did not recover within five minutes."
+          exit 1
